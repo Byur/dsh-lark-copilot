@@ -4,8 +4,6 @@
 >
 > 环境变量统一用 `LARK_COPILOT_*` 前缀，状态目录默认 `$DSH_HOME/lark-copilot`。
 
-对应方案：`personal-agent-feishu-dsh-v0.4.md`（仓库外，随聊天交付）。
-
 ## 它解决什么
 
 - **会话归属**：每条飞书私聊绑定到自己配置的 Workspace 下的一条 DSH Session，Desktop 侧边栏里出现在对应分组——工作会话和私人会话不会混在「未分组」里。
@@ -23,11 +21,11 @@
 - **一个飞书自建应用只连一条长连接**。不要和别的飞书插件共用同一个 App，也不要在两台机器上同时跑。
 - **同一 `DSH_HOME` 只能有一个 host**：不要同时开 Desktop 和 `dsh web`。
 - 飞书卡片上限 30KB、回答正文超过 8000 字会被截断并提示去 Desktop 看；发送限频 5 QPS/人，插件已经做了节流。
-- **插件本身不新增模型工具**：它只是把飞书消息送进 DSH 会话，能用的工具、provider、agent preset 都来自当前 profile / 会话配置；装不装别的插件，不影响这条入口。
+- **插件只新增一个通知工具 `feishu_notify`**：除此之外，飞书会话能用的工具、provider、agent preset 都来自当前 profile / 会话配置；装不装别的插件，不影响这条入口。
 
 ## 独立运行（只装这一个插件）
 
-插件是自包含的：`lib/` 里没有任何 `import` 指向别的 DSH 插件（`dsh-context-hub-bridge`、`dsh-wizz-session` 都与它无关）。只装 `dsh-lark-copilot` 时，它照样提供完整的飞书入口，缺的只是下面这些可选能力。
+插件是自包含的：`lib/` 里没有任何 `import` 指向其它第三方 DSH 插件。只装 `dsh-lark-copilot` 时，它照样提供完整的飞书入口，缺的只是下面这些可选能力。
 
 必装的宿主服务（`inject` 里声明，缺了插件不会激活）：
 
@@ -48,6 +46,8 @@
 | `sessionQuery` | `/switch` 找不到会话；其余功能正常 |
 | `sessionProjectionCache` | 会话标题读不到，`/switch` 只按 ID 前缀匹配 |
 | `sessionTitle` | 改名退回 `sessionController.rename` |
+| `tools` | 不注册 `feishu_notify` 工具（仍可通过 `notify-outbox` 文件发件箱发通知） |
+| `webServer` | 不暴露设置页管理 API（仍可通过 `config.json` 或环境变量配置） |
 
 外部依赖（都不是 DSH 插件）：
 
@@ -58,7 +58,7 @@
 | 本地 Ollama（`qwen3:8b`） | 只在开启意图路由后需要；不可用时全部降级走 `dsh` |
 | 一个可写的「待整理」目录 | 只有 `/note`、速记规则、速记模式需要；不要求装 Obsidian |
 
-它**不提供**任何模型工具或新的 provider：飞书会话能调用的工具、能用的模型，都来自该会话的 agent preset 与 profile 配置。
+除主动通知工具 `feishu_notify` 外，它**不提供**新的 provider：飞书会话能调用的其余工具、能用的模型，都来自该会话的 agent preset 与 profile 配置。
 
 ## 前置条件
 
@@ -119,7 +119,7 @@ allowBuilds:
 
 ### 配置存储与高阶覆盖（可选）
 
-- 设置页保存的配置存在 **`~/.dsh/lark-copilot/config.json`**（同时兼容旧名 `local-config.json`），密钥也会同步写入 DSH 凭据存储（`$DSH_HOME/.credentials.yaml`）；
+- 设置页保存的配置存在 **`~/.dsh/lark-copilot/config.json`**，密钥也会同步写入 DSH 凭据存储（`$DSH_HOME/.credentials.yaml`）；
 - 若需要针对特定群聊/私聊做细粒度控制（指定目录、`allowSenders`、`requireMention`、指定 `provider/model`），可编辑 `config.json` 中的 `chats`；
 - 高阶用户仍可通过环境变量覆盖（DSH 启动器会自动读取 `$DSH_HOME/.env` 与进程环境），变量前缀统一为 `LARK_COPILOT_*`（见 [.env.example](.env.example)）。
 
@@ -158,7 +158,7 @@ allowBuilds:
 
 | 路由 | 执行体 | 适合什么 |
 |---|---|---|
-| `dsh` | DSH 宿主 → `zenmux` / `deepseek/deepseek-v4.1-flash` | 复杂任务：联网检索、读写代码/文件、跑命令、多步分析、整理已有笔记 |
+| `dsh` | DSH 宿主 → 主会话模型（跟随工作区/会话配置） | 复杂任务：联网检索、读写代码/文件、跑命令、多步分析、整理已有笔记 |
 | `local` | DSH 宿主 → `ollama` / `qwen3:8b`（只读） | 简单应答：闲聊、短句翻译、基础概念、简单计算、文字润色 |
 | `obsidian` | 直接写入 `obsidian.inboxDir` 下 `YYYY-MM-DD.md` | 速记：明确的「记一下 / 备忘 / 灵感」类碎片记录 |
 
@@ -208,7 +208,7 @@ allowBuilds:
 **本地模型健康（失败安全）**：分类前先嗅探 Ollama（`/api/tags`，结果按 `health.ttlMs` 缓存，默认 30s）。连接失败累计到 `health.failureThreshold`（默认 2 次）就打开熔断 `health.cooldownMs`（默认 60s），期间**0 延迟**直接降级走 `dsh`；冷却结束后的下一次请求重新探测（半开）。模型缺失（`/api/tags` 里没有匹配的 `classifierModel`，按 tag 归一化匹配，如 `qwen3` 命中 `qwen3:8b`；一个模型都没装也算缺失）单独标记为 `model-missing`，不打开熔断。分类超时、报错或 `local` 置信度低于阈值时同样降级走 `dsh`，绝不因为本地模型不可用而丢消息。
 
 - **一个飞书 appId，两条 DSH 会话**：绑定里分别记 `dshSessionId` 与 `localSessionId`，简单问题在本地会话里聊，复杂任务在 DSH 会话里跑，上下文互不污染。
-- **零摩擦纠错**：回答卡上带按钮——本地答的可以「改用 4.1 Flash 重答」，写进待整理的可以「撤销写入」，分错路由的可以「改交 4.1 Flash 处理」；点一下立即改道，不用重发消息。
+- **零摩擦纠错**：回答卡上带按钮——本地答的可以「改用主会话重答」，写进待整理的可以「撤销写入」，分错路由的可以「改交主会话处理」；点一下立即改道，不用重发消息。
 - **手动直达**：`/dsh`、`/loc`、`/note` 前缀跳过分类器；`/router on|off|status` 看状态（`/router status` 里能看到记事规则与本地模型熔断状态）。
 
 **降级与规则结果在卡片上可见**（正常分类路径不加前缀）：
@@ -313,11 +313,12 @@ allowBuilds:
 | `/note <内容>` | 强制走 obsidian 路由，直接记进待整理 |
 | `/note on [分钟] \| off \| status` | 速记模式：窗口内每条消息直接写入待整理（默认 10 分钟，仅私聊） |
 | `/loc <内容>` | 强制走 local 路由（本地 Qwen3） |
-| `/dsh <内容>` | 强制走 dsh 路由（4.1 Flash），跳过分类器 |
+| `/dsh <内容>` | 强制走 dsh 路由（主会话），跳过分类器 |
 | `/router [on\|off\|status]` | 开关意图路由 / 看当前路由与命中统计 |
-| `/switch <会话ID前缀>` | 切到同一 Workspace 里的另一条会话 |
-| `/stop` | 停止正在跑的这一轮 |
-| `/status` | 看 owner、绑定、工作区、连接状态 |
+| `/ws [路径或名称]` | 打开多工作区漫游面板或直接切换到指定工作区（支持 `/workspace`） |
+| `/switch [会话ID前缀]` | 打开可视化会话切换面板，或按前缀切到同一 Workspace 里的另一条会话 |
+| `/stop [all]` | 停止当前会话（或 `all` 全部）正在跑的任务 |
+| `/status` | 打开移动工作台实况总控卡（支持 `/panel`、`/dashboard` 与一键置顶） |
 | `/help` | 命令清单 |
 
 ## 故障排查

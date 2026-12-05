@@ -1,7 +1,7 @@
 /** 离线用例：本地 Ollama 客户端、Obsidian 待整理写入与意图路由（无网络、无真实 Ollama）。 */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,12 +10,14 @@ import {
   DEFAULT_KEEP_ALIVE,
   DEFAULT_OLLAMA_BASE_URL,
   createOllamaClient,
+  isOpenAiCompatibleUrl,
   normalizeBaseUrl,
   parseJsonObject,
 } from '../lib/local/ollama.js';
 import {
   buildDailyHeader,
   createObsidianInbox,
+  detectObsidianVaults,
   localDateStamp,
   sanitizeInboxItem,
 } from '../lib/local/obsidian-inbox.js';
@@ -221,6 +223,74 @@ test('healthCheck 解析 /api/tags 的模型列表并过滤空名', async () => 
   assert.equal(spy.calls[0].init.method, 'GET');
 });
 
+test('OpenAI 兼容协议（/v1）：chatJson 走 /v1/chat/completions 且 healthCheck 走 /v1/models', async () => {
+  assert.equal(isOpenAiCompatibleUrl('http://127.0.0.1:1234/v1/'), true);
+  assert.equal(isOpenAiCompatibleUrl('http://127.0.0.1:11434'), false);
+
+  const chatSpy = createFetchSpy(() =>
+    jsonResponse({
+      choices: [{ message: { content: '<think>思考</think>\n{"route":"local","confidence":0.95,"reason":"闲聊"}' } }],
+    }),
+  );
+  const client = createOllamaClient({ fetchImpl: chatSpy.fetchImpl });
+  const chatRes = await client.chatJson({
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    model: 'qwen2.5-7b-instruct',
+    apiKey: 'sk-local-123',
+    messages: [{ role: 'user', content: 'hi' }],
+  });
+  assert.equal(chatRes.ok, true);
+  assert.deepEqual(chatRes.data, { route: 'local', confidence: 0.95, reason: '闲聊' });
+  assert.equal(chatSpy.calls[0].url, 'http://127.0.0.1:1234/v1/chat/completions');
+  assert.equal(chatSpy.calls[0].init.headers.authorization, 'Bearer sk-local-123');
+  const sentBody = JSON.parse(chatSpy.calls[0].init.body);
+  assert.deepEqual(sentBody.response_format, { type: 'json_object' });
+
+  const modelsSpy = createFetchSpy(() =>
+    jsonResponse({ data: [{ id: 'qwen2.5-7b-instruct' }, { id: 'llama-3.2-3b' }] }),
+  );
+  const modelsClient = createOllamaClient({ fetchImpl: modelsSpy.fetchImpl });
+  const healthRes = await modelsClient.healthCheck({
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    apiKey: 'sk-local-123',
+  });
+  assert.deepEqual(healthRes, { ok: true, models: ['qwen2.5-7b-instruct', 'llama-3.2-3b'] });
+  assert.equal(modelsSpy.calls[0].url, 'http://127.0.0.1:1234/v1/models');
+});
+
+test('detectObsidianVaults：自动从 obsidian.json 嗅探有效 Vault 并按 open 与 ts 排序', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'obsidian-sniff-'));
+  try {
+    const vaultA = join(dir, 'WorkVault');
+    const vaultB = join(dir, 'PersonalVault');
+    await mkdir(vaultA, { recursive: true });
+    await mkdir(vaultB, { recursive: true });
+    const cfgFile = join(dir, 'obsidian.json');
+    await writeFile(
+      cfgFile,
+      JSON.stringify({
+        vaults: {
+          v1: { path: vaultA, ts: 1000, open: false },
+          v2: { path: vaultB, ts: 500, open: true },
+          v_missing: { path: join(dir, 'NonExistent'), ts: 9999, open: true },
+        },
+      }),
+      'utf8',
+    );
+    const detected = await detectObsidianVaults({ configPath: cfgFile });
+    assert.equal(detected.detected, true);
+    assert.equal(detected.vaults.length, 2, '不存在的目录应被过滤');
+    assert.equal(detected.vaults[0].name, 'PersonalVault', 'open: true 的 Vault 优先排第一');
+    assert.equal(detected.vaults[0].inboxDir, join(vaultB, 'Inbox'));
+    assert.equal(detected.recommendedInboxDir, join(vaultB, 'Inbox'));
+
+    const empty = await detectObsidianVaults({ configPath: join(dir, 'no-such-obsidian.json') });
+    assert.deepEqual(empty, { detected: false, vaults: [], recommendedInboxDir: '' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('healthCheck 网络失败与超时都干净地返回错误', async () => {
   const refused = createFetchSpy(() => {
     throw new Error('connect ECONNREFUSED 127.0.0.1:11434');
@@ -255,7 +325,7 @@ test('sanitizeInboxItem 压平多行与多余空白', () => {
   assert.equal(sanitizeInboxItem('  多   个\t空格  '), '多 个 空格');
 });
 
-test('appendItems 新建当天文件并写入 OTD 头与多条条目', async () => {
+test('appendItems 新建当天文件并写入 Frontmatter 头与多条条目', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'lark-copilot-inbox-'));
   try {
     const inbox = createObsidianInbox();
@@ -281,7 +351,7 @@ test('appendItems 新建当天文件并写入 OTD 头与多条条目', async () 
     assert.ok(content.includes('summary: 飞书随手记与待整理想法（2026-01-05）'));
     assert.ok(content.includes('type: quick-note'));
     assert.ok(content.includes('status: inbox'));
-    assert.equal(/^agent:/m.test(content), false, 'OTD 头不该有 agent 字段');
+    assert.equal(/^agent:/m.test(content), false, 'Frontmatter 头不该有 agent 字段');
     assert.ok(content.includes('# 2026-01-05 飞书速记'));
     assert.ok(content.includes('- 09:07 买牛奶 <!-- feishu:om_abc_123 -->'));
     assert.ok(content.includes('- 09:07 (No. 2) 修灯 <!-- feishu:om_abc_123 -->'));
@@ -413,9 +483,9 @@ test('normalizeRouterConfig 无输入时给出完整默认值', () => {
     failureThreshold: 2,
     probeTimeoutMs: 400,
   });
-  assert.equal(config.routes.dsh.label, '4.1 Flash');
+  assert.equal(config.routes.dsh.label, '主会话');
   assert.equal(config.routes.local.provider, 'ollama');
-  assert.equal(config.routes.local.label, '本地 Qwen3');
+  assert.equal(config.routes.local.label, '本地模型');
   assert.equal(config.routes.obsidian.inboxDir, '');
 });
 

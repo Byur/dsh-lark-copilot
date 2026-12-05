@@ -5,7 +5,7 @@
 #
 # 配置优先级（越靠前越高）：
 #   1. 环境变量 LARK_COPILOT_*（含 $DSH_HOME/.env，高阶用户覆盖）
-#   2. $DSH_HOME/lark-copilot/config.json（设置界面保存，热生效；兼容 local-config.json）
+#   2. $DSH_HOME/lark-copilot/config.json（设置界面保存，热生效）
 #   3. 本文件里的 bundle 默认值
 #
 # 凭据优先级（越靠前越高）：
@@ -29,6 +29,10 @@
         cliHome: ''
         cliEnvRefs:
           - DEEPSEEK_API_KEY
+          - OPENAI_API_KEY
+          - ANTHROPIC_API_KEY
+          - GEMINI_API_KEY
+          - OPENROUTER_API_KEY
         router:
           enabled: false
           groupEnabled: false
@@ -53,13 +57,13 @@
             dsh:
               provider: ''
               model: ''
-              label: 4.1 Flash
+              label: 主会话
             local:
               provider: ollama
               model: qwen3:8b
               permissionPreset: read-only
               titlePrefix: '[飞书·本地]'
-              label: 本地 Qwen3
+              label: 本地模型
             obsidian:
               inboxDir: ''
               label: 待整理

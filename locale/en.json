@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Feishu / Lark Copilot",
-    "description": "Turn DSH into your personal Feishu / Lark copilot: configure app credentials and workspace defaults right in settings, with interactive cards, approvals, voice transcription, and quick notes."
+    "description": "Turn DSH into your personal Feishu / Lark copilot: configure app credentials and workspace defaults right in settings, with interactive cards, approvals, and multi-workspace roaming."
   }
 }

@@ -33,6 +33,10 @@ window.__ModuleLoader__.load({
       'row.status': '长连接状态',
       'row.statusHint.connected': '长连接在线，可直接在飞书给机器人发消息',
       'row.statusHint.disconnected': '填好 App ID 与 App Secret 并保存后自动建立长连接',
+      'row.domain': '开放平台区域',
+      'row.domainHint': '国内企业选「飞书 (open.feishu.cn)」，海外/国际版选「Lark (open.larksuite.com)」',
+      'row.domainFeishu': '飞书 Feishu (open.feishu.cn)',
+      'row.domainLark': '国际版 Lark (open.larksuite.com)',
       'row.appId': 'App ID',
       'row.appIdPlaceholder': '例如 cli_a1b2c3d4e5f6',
       'row.appSecret': 'App Secret',
@@ -44,7 +48,7 @@ window.__ModuleLoader__.load({
       'btn.clearSecret': '清除密钥',
       'btn.guide': '查看飞书后台配置清单',
       'guide.title': '飞书开放平台最小配置（3 步）',
-      'guide.step1': '1. 在 open.feishu.cn 创建「企业自建应用」并开启「机器人」能力；',
+      'guide.step1': '1. 在 open.feishu.cn（或 open.larksuite.com）创建「企业自建应用」并开启「机器人」能力；',
       'guide.step2': '2. 事件与回调的订阅方式均选「使用长连接接收」，添加事件 im.message.receive_v1 与回调 card.action.trigger；',
       'guide.step3': '3. 开通权限 im:message:send_as_bot、im:message.p2p_msg:readonly（群聊再加 im:message.group_at_msg:readonly），创建版本并发布。',
       'section.workspace': '会话与权限',
@@ -59,11 +63,15 @@ window.__ModuleLoader__.load({
       'row.groupReg': '允许群聊动态接入',
       'row.groupRegHint': 'Owner 在未接入的群里 @ 机器人时，私聊发送确认卡询问是否接入',
       'section.advanced': '高级选项（可选）',
-      'row.router': '本地意图路由（Ollama）',
-      'row.routerHint': '开启后用本地小模型把简单闲聊/速记从主模型分流（需本机运行 Ollama）',
-      'row.ollamaUrl': 'Ollama 地址',
-      'row.inboxDir': '速记目录（Obsidian Inbox）',
-      'row.inboxDirPlaceholder': '例如 /Users/you/Vault/待整理/飞书速记（留空则不开启速记落盘）',
+      'row.router': '本地小模型意图分流',
+      'row.routerHint': '开启后用本地模型（兼容 Ollama / LM Studio / vLLM 等 OpenAI 协议）将简单问答与主模型分流',
+      'row.ollamaUrl': '本地模型服务地址',
+      'row.ollamaUrlHint': 'Ollama 默认填 http://127.0.0.1:11434；LM Studio 等 OpenAI 兼容服务填 http://127.0.0.1:1234/v1',
+      'row.ollamaModel': '本地模型名称',
+      'row.ollamaModelPlaceholder': '例如 qwen3:8b',
+      'row.inboxDir': 'Obsidian 速记目录（已自动嗅探到本机 Vault）',
+      'row.inboxVaultAuto': '不启用速记（留空）',
+      'row.inboxDirPlaceholder': '例如 /Users/you/Notes/Inbox（留空则不开启速记落盘）',
       'stats.line': '当前已绑定 {bindings} 个会话 · {schedules} 个定时任务 · {running} 轮执行中',
       'toast.saved': '配置已保存',
       'toast.reconnected': '已触发重连',
@@ -86,6 +94,10 @@ window.__ModuleLoader__.load({
       'row.status': 'Connection status',
       'row.statusHint.connected': 'Long-connection is online. Send a DM to your bot in Feishu to start.',
       'row.statusHint.disconnected': 'Enter App ID and App Secret and save to connect automatically.',
+      'row.domain': 'Platform region',
+      'row.domainHint': 'Choose Feishu (open.feishu.cn) or Lark International (open.larksuite.com).',
+      'row.domainFeishu': 'Feishu (open.feishu.cn)',
+      'row.domainLark': 'Lark (open.larksuite.com)',
       'row.appId': 'App ID',
       'row.appIdPlaceholder': 'e.g. cli_a1b2c3d4e5f6',
       'row.appSecret': 'App Secret',
@@ -96,8 +108,8 @@ window.__ModuleLoader__.load({
       'btn.reconnect': 'Reconnect',
       'btn.clearSecret': 'Clear secret',
       'btn.guide': 'Feishu setup checklist',
-      'guide.title': 'Feishu Open Platform checklist (3 steps)',
-      'guide.step1': '1. Create a custom app at open.feishu.cn and enable the Bot capability.',
+      'guide.title': 'Feishu / Lark Open Platform checklist (3 steps)',
+      'guide.step1': '1. Create a custom app at open.feishu.cn (or open.larksuite.com) and enable the Bot capability.',
       'guide.step2': '2. Select "Long connection (WebSocket)" for both Events and Callbacks, subscribing to im.message.receive_v1 and card.action.trigger.',
       'guide.step3': '3. Grant im:message:send_as_bot and im:message.p2p_msg:readonly (plus im:message.group_at_msg:readonly for groups), then publish a version.',
       'section.workspace': 'Workspace & Access',
@@ -112,11 +124,15 @@ window.__ModuleLoader__.load({
       'row.groupReg': 'Dynamic group registration',
       'row.groupRegHint': 'Send a confirmation DM to the owner when mentioned in an unconfigured group.',
       'section.advanced': 'Advanced (Optional)',
-      'row.router': 'Local intent routing (Ollama)',
-      'row.routerHint': 'Route lightweight queries locally using Ollama before hitting the primary model.',
-      'row.ollamaUrl': 'Ollama URL',
-      'row.inboxDir': 'Quick notes directory',
-      'row.inboxDirPlaceholder': 'e.g. /Users/you/Vault/Inbox (optional)',
+      'row.router': 'Local model intent routing',
+      'row.routerHint': 'Route lightweight queries locally via Ollama or any OpenAI-compatible server (LM Studio, vLLM, etc.).',
+      'row.ollamaUrl': 'Local model base URL',
+      'row.ollamaUrlHint': 'Use http://127.0.0.1:11434 for Ollama, or http://127.0.0.1:1234/v1 for OpenAI-compatible servers.',
+      'row.ollamaModel': 'Local model name',
+      'row.ollamaModelPlaceholder': 'e.g. qwen3:8b',
+      'row.inboxDir': 'Obsidian quick notes directory (auto-detected)',
+      'row.inboxVaultAuto': 'Disabled (leave blank)',
+      'row.inboxDirPlaceholder': 'e.g. /Users/you/Notes/Inbox (optional)',
       'stats.line': '{bindings} bound chats · {schedules} schedules · {running} active runs',
       'toast.saved': 'Settings saved',
       'toast.reconnected': 'Reconnect triggered',
@@ -245,10 +261,12 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = useState(null);
       const [appId, setAppId] = useState('');
       const [appSecret, setAppSecret] = useState('');
+      const [domain, setDomain] = useState('feishu');
       const [defaultWorkspace, setDefaultWorkspace] = useState('');
       const [groupRegistration, setGroupRegistration] = useState(true);
       const [routerEnabled, setRouterEnabled] = useState(false);
       const [ollamaBaseUrl, setOllamaBaseUrl] = useState('http://127.0.0.1:11434');
+      const [classifierModel, setClassifierModel] = useState('qwen3:8b');
       const [inboxDir, setInboxDir] = useState('');
       const [showGuide, setShowGuide] = useState(false);
       const [showAdvanced, setShowAdvanced] = useState(false);
@@ -267,10 +285,12 @@ window.__ModuleLoader__.load({
         if (!mountedRef.current || !data) return;
         setStatus(data);
         setAppId(data.credentials?.appId ?? '');
+        setDomain(data.credentials?.domain === 'lark' ? 'lark' : 'feishu');
         setDefaultWorkspace(data.workspace?.selected ?? '');
         setGroupRegistration(data.group?.registrationEnabled !== false);
         setRouterEnabled(data.router?.enabled === true);
         setOllamaBaseUrl(data.router?.ollamaBaseUrl || 'http://127.0.0.1:11434');
+        setClassifierModel(data.router?.classifierModel || 'qwen3:8b');
         setInboxDir(data.router?.inboxDir ?? '');
       }, []);
 
@@ -306,11 +326,13 @@ window.__ModuleLoader__.load({
         try {
           const payload = {
             appId,
+            domain,
             ...(appSecret.trim() !== '' ? { appSecret: appSecret.trim() } : {}),
             defaultWorkspace,
             groupRegistration,
             routerEnabled,
             ollamaBaseUrl,
+            classifierModel,
             inboxDir,
             ...extra,
           };
@@ -388,6 +410,9 @@ window.__ModuleLoader__.load({
 
       const availableWorkspaces = status?.workspace?.available ?? [];
       const fallbackWs = status?.workspace?.effective || status?.workspace?.fallback || '';
+      const detectedVaults = status?.obsidian?.vaults ?? [];
+      const showObsidianSection = Boolean(status?.obsidian?.detected || inboxDir.trim() !== '');
+      const availableLocalModels = status?.router?.availableModels ?? [];
 
       return jsxs('div', {
         className: 'lcPage',
@@ -453,6 +478,27 @@ window.__ModuleLoader__.load({
                         onClick: onReconnect,
                         children: t('btn.reconnect'),
                       }),
+                    ],
+                  }),
+                ],
+              }),
+              jsxs('div', {
+                className: 'lcRow',
+                children: [
+                  jsxs('div', {
+                    className: 'lcLabelBox',
+                    children: [
+                      jsx('span', { className: 'lcLabel', children: t('row.domain') }),
+                      jsx('span', { className: 'lcHint', children: t('row.domainHint') }),
+                    ],
+                  }),
+                  jsxs('select', {
+                    className: 'lcSelect',
+                    value: domain,
+                    onChange: (e) => setDomain(e.target.value),
+                    children: [
+                      jsx('option', { value: 'feishu', children: t('row.domainFeishu') }),
+                      jsx('option', { value: 'lark', children: t('row.domainLark') }),
                     ],
                   }),
                 ],
@@ -664,6 +710,7 @@ window.__ModuleLoader__.load({
                         className: 'lcRowCol',
                         children: [
                           jsx('label', { className: 'lcLabel', htmlFor: 'lc-ollama-url', children: t('row.ollamaUrl') }),
+                          jsx('span', { className: 'lcHint', children: t('row.ollamaUrlHint') }),
                           jsx('input', {
                             id: 'lc-ollama-url',
                             type: 'text',
@@ -676,17 +723,69 @@ window.__ModuleLoader__.load({
                       jsxs('div', {
                         className: 'lcRowCol',
                         children: [
-                          jsx('label', { className: 'lcLabel', htmlFor: 'lc-inbox-dir', children: t('row.inboxDir') }),
+                          jsx('label', { className: 'lcLabel', htmlFor: 'lc-ollama-model', children: t('row.ollamaModel') }),
+                          availableLocalModels.length > 0
+                            ? jsxs('select', {
+                                id: 'lc-ollama-model-select',
+                                className: 'lcSelect',
+                                style: { maxWidth: '100%', marginBottom: '6px' },
+                                value: availableLocalModels.includes(classifierModel) ? classifierModel : '',
+                                onChange: (e) => {
+                                  if (e.target.value) setClassifierModel(e.target.value);
+                                },
+                                children: [
+                                  !availableLocalModels.includes(classifierModel)
+                                    ? jsx('option', { value: '', children: classifierModel || t('row.ollamaModelPlaceholder') })
+                                    : null,
+                                  availableLocalModels.map((m) => jsx('option', { value: m, children: m }, m)),
+                                ],
+                              })
+                            : null,
                           jsx('input', {
-                            id: 'lc-inbox-dir',
+                            id: 'lc-ollama-model',
                             type: 'text',
                             className: 'lcInput lcCode',
-                            placeholder: t('row.inboxDirPlaceholder'),
-                            value: inboxDir,
-                            onChange: (e) => setInboxDir(e.target.value),
+                            placeholder: t('row.ollamaModelPlaceholder'),
+                            value: classifierModel,
+                            onChange: (e) => setClassifierModel(e.target.value),
                           }),
                         ],
                       }),
+                      showObsidianSection
+                        ? jsxs('div', {
+                            className: 'lcRowCol',
+                            children: [
+                              jsx('label', { className: 'lcLabel', htmlFor: 'lc-inbox-dir', children: t('row.inboxDir') }),
+                              detectedVaults.length > 0
+                                ? jsxs('select', {
+                                    id: 'lc-inbox-vault-select',
+                                    className: 'lcSelect',
+                                    style: { maxWidth: '100%', marginBottom: '6px' },
+                                    value: detectedVaults.some((v) => v.inboxDir === inboxDir) ? inboxDir : '',
+                                    onChange: (e) => setInboxDir(e.target.value),
+                                    children: [
+                                      jsx('option', { value: '', children: t('row.inboxVaultAuto') }),
+                                      detectedVaults.map((v) =>
+                                        jsx(
+                                          'option',
+                                          { value: v.inboxDir, children: `${v.name} (${v.inboxDir})` },
+                                          v.id || v.path,
+                                        ),
+                                      ),
+                                    ],
+                                  })
+                                : null,
+                              jsx('input', {
+                                id: 'lc-inbox-dir',
+                                type: 'text',
+                                className: 'lcInput lcCode',
+                                placeholder: t('row.inboxDirPlaceholder'),
+                                value: inboxDir,
+                                onChange: (e) => setInboxDir(e.target.value),
+                              }),
+                            ],
+                          })
+                        : null,
                       jsxs('div', {
                         className: 'lcActions',
                         children: [

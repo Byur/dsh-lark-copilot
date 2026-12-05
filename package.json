@@ -2,7 +2,7 @@
   "name": "dsh-lark-copilot",
   "version": "0.1.0",
   "private": false,
-  "description": "把 DSH 变成飞书/Lark 里的私人 Copilot：长连接入口、工作区会话归属、卡片回流、反向提问与审批、语音转写与速记归档。",
+  "description": "把 DSH 变成飞书/Lark 里的私人 Copilot：长连接入口、工作区会话归属、卡片回流、反向提问与审批、多工作区漫游。",
   "license": "MIT",
   "author": {
     "name": "Byur",

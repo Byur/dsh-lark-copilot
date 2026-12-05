@@ -60,7 +60,9 @@ export function createFakeFeishu() {
 
   /** REST 客户端替身：只实现插件用到的那几个 im.message 方法。 */
   class Client {
-    constructor() {
+    constructor(options) {
+      this.options = options;
+      state.clientOptions = options;
       const record = (kind) => async (payload) => {
         const content = payload?.data?.content;
         const card = content === undefined ? undefined : JSON.parse(content);

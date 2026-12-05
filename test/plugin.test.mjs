@@ -268,7 +268,6 @@ async function boot(options = {}) {
   if (process.env.LARK_COPILOT_HOST_TURN_TIMEOUT_MS === undefined) process.env.LARK_COPILOT_HOST_TURN_TIMEOUT_MS = '100';
   // 用例显式传的 env 最后生效，压过上面的默认凭据。
   for (const [key, value] of Object.entries(options.env ?? {})) {
-    savedEnv[key] = process.env[key];
     process.env[key] = value;
   }
   const host = createFakeHost();
@@ -299,10 +298,11 @@ async function boot(options = {}) {
     dispose: () => ctx.disposeAll(),
     /** 恢复 boot 时改写过的环境变量。 */
     restoreEnv: () => {
-      for (const [key, value] of Object.entries(savedEnv)) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
+      for (const key of Object.keys(process.env)) {
+        if (key.startsWith('LARK_COPILOT_') && !(key in PRISTINE_ENV)) delete process.env[key];
       }
+      if (PRISTINE_ENV.DSH_HOME === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = PRISTINE_ENV.DSH_HOME;
     },
   };
   bootedEnvs.push(env);
@@ -317,10 +317,15 @@ async function boot(options = {}) {
  */
 const bootedEnvs = [];
 
-/** 用例收尾：先卸载插件（停定时器/关监听/落盘），再删临时目录。 */
+/** 用例收尾：先恢复环境变量、卸载插件（停定时器/关监听/落盘），再删临时目录。 */
 afterEach(async () => {
   while (bootedEnvs.length > 0) {
     const env = bootedEnvs.pop();
+    try {
+      env.restoreEnv?.();
+    } catch {
+      // ignore
+    }
     try {
       await env.ctx.disposeAll();
     } catch {
@@ -439,7 +444,10 @@ async function promptOnce(env, text, options = {}) {
   for (let i = 0; i < 120; i += 1) {
     await settle(50);
     const rows = await cliCalls(env);
-    if (rows.length > before) return rows.at(-1);
+    if (rows.length > before) {
+      await settle(150);
+      return rows.at(-1);
+    }
   }
   assert.fail(`CLI 没有被调用；插件日志：\n${env.log.map((row) => row.join(' ')).join('\n')}`);
 }
@@ -1051,8 +1059,7 @@ test('config.json 里的凭据能建连，且真实环境变量优先压过它',
 test('定时任务到点会主动投喂', async () => {
   const env = await boot();
   try {
-    await env.message({ text: '先建会话' });
-    await settle();
+    await promptOnce(env, '先建会话');
     const before = env.host.prompts.length;
     const { createScheduler } = await import('../lib/core/scheduler.js');
     const scheduler = createScheduler({
@@ -1110,7 +1117,7 @@ test('定时任务：已跑过的一次性任务重启后不再补发', async ()
   }
 });
 
-test('本机配置优先：local-config.json 覆盖 bundle 里的同一个 chat', async () => {
+test('本机配置优先：config.json 覆盖 bundle 里的同一个 chat', async () => {
   const localWorkspace = '/tmp/lark-copilot-local-override';
   const env = await boot({ localConfig: { chats: { oc_test: { workspacePath: localWorkspace, titlePrefix: '[本机]' } } } });
   try {
@@ -1151,7 +1158,7 @@ test('环境变量优先：默认工作区决定消息落在哪个目录', async
   }
 });
 
-test('环境变量优先：LARK_COPILOT_CHATS 覆盖 local-config.json 里的同一个 chat', async () => {
+test('环境变量优先：LARK_COPILOT_CHATS 覆盖 config.json 里的同一个 chat', async () => {
   const localWorkspace = '/tmp/lark-copilot-env-local-loses';
   const envWorkspace = '/tmp/lark-copilot-env-chats-wins';
   const env = await boot({
@@ -1390,7 +1397,7 @@ test('群聊动态接入：未配置的群只有 owner @ 才收到确认卡，�
   }
 });
 
-test('配置热加载：改 local-config.json 后不用重启就生效', async () => {
+test('配置热加载：改 config.json 后不用重启就生效', async () => {
   const workspace = join(tmpdir(), 'lark-copilot-group-hot');
   const env = await boot({ config: { chats: {} } });
   try {
@@ -1406,7 +1413,7 @@ test('配置热加载：改 local-config.json 后不用重启就生效', async (
 
     // 写入本机配置（不重启插件）。
     await writeFile(
-      join(env.dir, 'local-config.json'),
+      join(env.dir, 'config.json'),
       JSON.stringify({ chats: { oc_hot_group: { workspacePath: workspace, chatType: 'group' } } }),
       'utf8',
     );
@@ -1746,7 +1753,7 @@ test('意图路由 Route 3（obsidian）写入待整理且不建会话，撤销�
   }
 });
 
-test('意图路由 Route 3 点击「改交 4.1 Flash 处理」（note-to-dsh）撤销条目并执行主会话', async () => {
+test('意图路由 Route 3 点击「改交主会话处理」（note-to-dsh）撤销条目并执行主会话', async () => {
   const prevFetch = globalThis.__dshLarkCopilotOllamaFetch;
   const inboxDir = await mkdtemp(join(tmpdir(), 'lark-copilot-inbox-'));
   globalThis.__dshLarkCopilotOllamaFetch = async (url) => {
@@ -1792,7 +1799,7 @@ test('意图路由 Route 3 点击「改交 4.1 Flash 处理」（note-to-dsh）�
     }, '等待误记条目写入 Obsidian 文件');
 
     const res = await env.clickCard({ tag: 'route', action: 'note-to-dsh', messageId: 'om-note-dsh-1' });
-    assert.ok(res?.card?.data?.header?.title?.content?.includes('已转交 4.1 Flash'));
+    assert.ok(res?.card?.data?.header?.title?.content?.includes('已转交 主会话'));
 
     await waitFor(async () => {
       const content = await readFile(filePath, 'utf8');
@@ -1806,7 +1813,7 @@ test('意图路由 Route 3 点击「改交 4.1 Flash 处理」（note-to-dsh）�
     assert.equal(call.prompt, '帮我重构网关路由');
 
     const finished = await waitFor(
-      () => env.feishu.patched.find((item) => item.card?.header?.title?.content === '已完成 · 4.1 Flash'),
+      () => env.feishu.patched.find((item) => item.card?.header?.title?.content === '已完成 · 主会话'),
       '等待转交后的 DSH 卡片收尾',
     );
     assert.ok(JSON.stringify(finished.card).includes('假 CLI 的回答：帮我重构网关路由'));
@@ -2042,7 +2049,7 @@ test('快捷命令（/note、/router off|on|status、/new local）与 Ollama 故
     ]);
     const fallbackDone = await waitFor(
       () => env.feishu.patched.find(
-        (item) => item.messageId === fallbackReply.id && item.card?.header?.title?.content === '[飞书·兜底] 已完成 · 4.1 Flash',
+        (item) => item.messageId === fallbackReply.id && item.card?.header?.title?.content === '[飞书·兜底] 已完成 · 主会话',
       ),
       '等待降级轮次卡片正常完成（标题带 [飞书·兜底] 前缀）',
     );
@@ -2352,7 +2359,7 @@ test('记事规则：读/整理笔记走 dsh 会话，不写文件', async () =>
     ]);
     const finished = await waitFor(
       () => env.feishu.patched.find(
-        (item) => item.messageId === replyCard.id && item.card?.header?.title?.content === '[飞书·读笔记] 已完成 · 4.1 Flash',
+        (item) => item.messageId === replyCard.id && item.card?.header?.title?.content === '[飞书·读笔记] 已完成 · 主会话',
       ),
       '等待读笔记轮次收尾',
     );
@@ -2417,7 +2424,7 @@ test('本地分类器不可用：health 探测失败直接走 dsh，卡片标题
     ]);
     const finished = await waitFor(
       () => env.feishu.patched.find(
-        (item) => item.messageId === replyCard.id && item.card?.header?.title?.content === '[飞书·兜底] 已完成 · 4.1 Flash',
+        (item) => item.messageId === replyCard.id && item.card?.header?.title?.content === '[飞书·兜底] 已完成 · 主会话',
       ),
       '等待降级轮次收尾（标题保留 dsh label）',
     );
@@ -2690,12 +2697,12 @@ test('host 模式：permissionPresets.set 收到的是 live.session 对象，而
   }
 });
 
-test('引用回投联动：wizz-session 派生的子会话发通知后已休眠，用户引用回复能通过 resolveAgent 唤醒并回投', async () => {
+test('引用回投联动：派生的子会话发通知后已休眠，用户引用回复能通过 resolveAgent 唤醒并回投', async () => {
   const env = await boot({
     env: { LARK_COPILOT_TURN_MODE: 'host' },
   });
   try {
-    // 模拟 wizz-session 派生的子会话 session-spawned-child 发了一条飞书通知，随后从内存中休眠（不在 agents.get 里，但 resolveAgent 可唤醒）
+    // 模拟派生的子会话 session-spawned-child 发了一条飞书通知，随后从内存中休眠（不在 agents.get 里，但 resolveAgent 可唤醒）
     const dormantSession = { id: 'session-spawned-child', session: { id: 'session-spawned-child' } };
     let resolveCalled = 0;
     const origResolve = env.host.services.sessionController.resolveAgent;
@@ -2829,7 +2836,7 @@ test('排队撤回（withdraw）与按 chat 隔离的 /stop：撤回排队消息
   }
 });
 
-test('父子会话联动（断点 2 & 3）：wizz-session 子会话触发的审批与反问自动代理到飞书，父会话停止时级联取消子会话', async () => {
+test('父子会话联动（断点 2 & 3）：派生子会话触发的审批与反问自动代理到飞书，父会话停止时级联取消子会话', async () => {
   const env = await boot({
     env: { LARK_COPILOT_TURN_MODE: 'host' },
   });
@@ -2844,8 +2851,8 @@ test('父子会话联动（断点 2 & 3）：wizz-session 子会话触发的审�
     ]);
     await settle(100);
 
-    // 2. 模拟父会话通过 dsh-wizz-session 的 session_spawn 派生了一个子会话，挂载了 parentSessionId
-    const childSessionId = 'session-wizz-child-1';
+    // 2. 模拟父会话通过 session_spawn 派生了一个子会话，挂载了 parentSessionId
+    const childSessionId = 'session-spawned-child-1';
     const childAgent = {
       id: childSessionId,
       session: { id: childSessionId, parentSessionId, header: { id: childSessionId } },
@@ -2873,7 +2880,7 @@ test('父子会话联动（断点 2 & 3）：wizz-session 子会话触发的审�
     assert.equal(clickRes.toast.content, '已允许一次');
     assert.equal(await approvalPromise, 'allowed-once', '子会话应拿到飞书允许的审批结果');
 
-    // 4. 在飞书点击父会话回答卡的「停止」按钮 -> 应同时取消父会话与挂载在其下的 wizz-session 子会话
+    // 4. 在飞书点击父会话回答卡的「停止」按钮 -> 应同时取消父会话与挂载在其下的派生子会话
     const parentReply = env.feishu.sent.find((item) => item.kind === 'reply' && item.replyTo === 'om-parent-fanout');
     await env.clickCard({ tag: 'answer', action: 'stop', messageId: parentReply.replyTo });
     await waitFor(
@@ -2891,7 +2898,7 @@ test('Cool 特性集成（1/2/3/4/6）：入站图片直通、/switch 可视化�
     env: { LARK_COPILOT_TURN_MODE: 'host' },
   });
   try {
-    // 特性 1：发送一张飞书图片消息 -> 自动下载到 <workspace>/.feishu-inbox 并把 @"..." 传给宿主会话
+    // 特性 1：发送一张飞书图片消息 -> 自动下载到 <workspace>/.lark-copilot-inbox 并把 @"..." 传给宿主会话
     await env.feishu.deliver(MESSAGE_EVENT, {
       header: { event_id: 'ev-img-1', app_id: 'cli_test', tenant_key: 't', create_time: String(Date.now() * 1000) },
       event: {
@@ -2909,7 +2916,9 @@ test('Cool 特性集成（1/2/3/4/6）：入站图片直通、/switch 可视化�
     const imgPrompt = await waitFor(() => env.host.prompts[0], '等待图片消息触发宿主 prompt');
     assert.equal(env.feishu.downloads.length, 1, '应调用 messageResource.get 下载入站图片');
     assert.equal(env.feishu.downloads[0].fileKey, 'img_v2_design_01');
-    assert.match(imgPrompt.content[0].text, /@"[^"]*\.feishu-inbox\/om_img_1_img_v2_design_01\.png"/, 'prompt 应包含下载后的 @路径');
+    assert.match(imgPrompt.content[0].text, /@"[^"]*\.lark-copilot-inbox\/om_img_1_img_v2_design_01\.png"/, 'prompt 应包含下载后的 @路径');
+    const inboxGitignore = await readFile(join(env.workspacePath, '.lark-copilot-inbox', '.gitignore'), 'utf8');
+    assert.equal(inboxGitignore, '*\n', '入站目录应自动生成 .gitignore 忽略全部下载附件');
 
     const sessionId = imgPrompt.sessionId;
     const replyCardMsg = await waitFor(
@@ -2985,12 +2994,12 @@ test('Cool 特性集成（1/2/3/4/6）：入站图片直通、/switch 可视化�
     await settle(200);
 
     // 特性 2：无参 /switch 弹出可视化会话切换面板，点击按钮一键切换到另一条同工作区会话
-    const secondSessionId = 'session-wizz-sub-99';
+    const secondSessionId = 'session-spawned-sub-99';
     env.host.sessions.set(secondSessionId, {
       id: secondSessionId,
       session: {
         id: secondSessionId,
-        title: 'Wizz 子会话研究',
+        title: '派生子会话研究',
         parentSessionId: sessionId,
         header: { id: secondSessionId, cwd: env.workspacePath },
       },
@@ -3009,7 +3018,7 @@ test('Cool 特性集成（1/2/3/4/6）：入站图片直通、/switch 可视化�
     const pickerButtons = pickerSent.card.body.elements
       .filter((el) => el.tag === 'column_set')
       .flatMap((r) => r.columns.flatMap((c) => c.elements));
-    const subBtn = pickerButtons.find((b) => b.text.content.includes('[子会话] Wizz 子会话研究'));
+    const subBtn = pickerButtons.find((b) => b.text.content.includes('[子会话] 派生子会话研究'));
     assert.ok(subBtn, '切换面板应列出同工作区的子会话并标注 [子会话]');
 
     const switchRes = await env.clickCard(subBtn.behaviors[0].value);
@@ -3106,7 +3115,7 @@ test('移动工作台（模块 1/2/4）：实况总控台置顶、/ws 多工作�
     }, '等待切回原工作区并恢复原会话 ID');
     assert.equal(restoredBinding.dshSessionId, firstSessionId, '切回原工作区后应恢复记忆的会话 ID');
 
-    // 4. 模块 4A：发送一个 PDF 文件附件 -> 自动下载到 .feishu-inbox 并以 @"..." 投喂给主会话
+    // 4. 模块 4A：发送一个 PDF 文件附件 -> 自动下载到 .lark-copilot-inbox 并以 @"..." 投喂给主会话
     await env.feishu.deliver(MESSAGE_EVENT, {
       header: { event_id: 'ev-file-1', app_id: 'cli_test', tenant_key: 't', create_time: String(Date.now() * 1000) },
       event: {
@@ -3122,7 +3131,7 @@ test('移动工作台（模块 1/2/4）：实况总控台置顶、/ws 多工作�
       },
     });
     const filePrompt = await waitFor(() => env.host.prompts[1], '等待文件附件触发宿主 prompt');
-    assert.match(filePrompt.content[0].text, /@"[^"]*\.feishu-inbox\/om_file_1_架构规范\.pdf"/);
+    assert.match(filePrompt.content[0].text, /@"[^"]*\.lark-copilot-inbox\/om_file_1_架构规范\.pdf"/);
     hostEvents(env, firstSessionId, [
       { type: 'user/message', data: { turn: 2, source: { kind: 'user', rpcId: filePrompt.requestId }, message: { id: 'hm-wb-2' } } },
       { type: 'turn/start', data: { turn: 2 } },
@@ -3155,7 +3164,7 @@ test('移动工作台（模块 1/2/4）：实况总控台置顶、/ws 多工作�
     const defRes = await env.clickCard(clipDefuddleBtn.behaviors[0].value);
     assert.match(defRes.toast.content, /正在抓取全文/);
     const defPrompt = await waitFor(() => env.host.prompts[2], '等待抓取总结请求送达主会话');
-    assert.match(defPrompt.content[0].text, /defuddle/);
+    assert.match(defPrompt.content[0].text, /web_fetch/);
     assert.match(defPrompt.content[0].text, /https:\/\/example\.com\/ai-agent-design/);
   } finally {
     env.restoreEnv();
@@ -3241,21 +3250,29 @@ test('设置页面 Web API：可读写 config.json、触发建连与重置 owner
     const saved = await callRoute('/api/lark-copilot/config', 'POST', {
       appId: 'cli_ui_123',
       appSecret: 'sec_ui_456',
+      domain: 'lark',
       defaultWorkspace: env.workspacePath,
       routerEnabled: true,
+      classifierModel: 'qwen2.5:7b',
     });
     assert.equal(saved.status, 200);
     assert.equal(saved.json.credentials.appId, 'cli_ui_123');
+    assert.equal(saved.json.credentials.domain, 'lark');
     assert.equal(saved.json.credentials.appSecretSet, true);
     assert.equal('appSecret' in saved.json.credentials, false, '响应绝不能包含密钥明文');
     assert.equal(saved.json.connection.connected, true, '保存凭据后应立即建连');
     assert.equal(env.feishu.state.wsOptions.appId, 'cli_ui_123');
+    assert.equal(env.feishu.state.wsOptions.domain, 'https://open.larksuite.com', '选 lark 时应使用 Domain.Lark');
+    assert.equal(saved.json.router.classifierModel, 'qwen2.5:7b');
     assert.equal(credMap.get('LARK_COPILOT_APP_ID'), 'cli_ui_123');
     assert.equal(credMap.get('LARK_COPILOT_APP_SECRET'), 'sec_ui_456');
 
     const persisted = JSON.parse(await readFile(join(env.dir, 'config.json'), 'utf8'));
     assert.equal(persisted.defaultWorkspace, env.workspacePath);
+    assert.equal(persisted.domain, 'lark');
     assert.equal(persisted.router?.enabled, true);
+    assert.equal(persisted.router?.classifierModel, 'qwen2.5:7b');
+    assert.equal(persisted.router?.routes?.local?.model, 'qwen2.5:7b');
     assert.equal(persisted.appSecret, undefined, '凭据服务已保存时 config.json 不应落盘明文 appSecret');
 
     // 重置 owner

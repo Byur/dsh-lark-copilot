@@ -248,19 +248,35 @@ test('入站图片提取、折叠代码块与快捷追问解析', () => {
   assert.equal(extracted.cleanText, '已完成代码修改，接下来要做什么？');
   assert.deepEqual(extracted.replies, ['跑全量测试', '提交 git commit', '先不用']);
 
-  // 4. messageAttachments：支持 file 与 audio 附件提取
+  // 4. messageAttachments：支持 file 附件提取（audio 原生语音入口已暂注释挂起）
   assert.deepEqual(
     messageAttachments({ message_type: 'file', content: JSON.stringify({ file_key: 'fk_1', file_name: 'report.pdf' }) }),
     [{ fileKey: 'fk_1', fileName: 'report.pdf', resourceType: 'file' }],
   );
   assert.deepEqual(
     messageAttachments({ message_type: 'audio', content: JSON.stringify({ file_key: 'ak_1', duration: 15000 }) }),
-    [{ fileKey: 'ak_1', fileName: 'ak_1.opus', resourceType: 'audio', durationMs: 15000 }],
+    [],
   );
 
-  // 5. extractStandaloneUrl：只命中纯 URL，不误伤带指令的句子
+  // 5. extractStandaloneUrl：只命中纯 URL，保留 + 与成对括号，剥掉句末标点与未配对右括号
   assert.deepEqual(extractStandaloneUrl('https://github.com/deepseek-ai/dsh'), {
     url: 'https://github.com/deepseek-ai/dsh',
+    note: '',
+  });
+  assert.deepEqual(extractStandaloneUrl('https://example.com/article?id=1。'), {
+    url: 'https://example.com/article?id=1',
+    note: '',
+  });
+  assert.deepEqual(extractStandaloneUrl('https://en.wikipedia.org/wiki/C++'), {
+    url: 'https://en.wikipedia.org/wiki/C++',
+    note: '',
+  });
+  assert.deepEqual(extractStandaloneUrl('https://en.wikipedia.org/wiki/Closure_(computer_programming)'), {
+    url: 'https://en.wikipedia.org/wiki/Closure_(computer_programming)',
+    note: '',
+  });
+  assert.deepEqual(extractStandaloneUrl('https://example.com/doc)'), {
+    url: 'https://example.com/doc',
     note: '',
   });
   assert.equal(extractStandaloneUrl('帮我看看 https://github.com/deepseek-ai/dsh 的架构'), undefined);

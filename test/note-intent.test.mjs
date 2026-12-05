@@ -165,8 +165,8 @@ test('query：速记 + 整理归档到项目卷', () => {
   assert.deepEqual(result, { action: NOTE_ACTIONS.QUERY, payload: '', reason: 'note-query' });
 });
 
-test('query：任务总表直接命中', () => {
-  const result = detectNoteIntent({ text: '帮我把「周四提交视频终版」加进 OTD 的任务总表' });
+test('query：备忘录 + 整理归档', () => {
+  const result = detectNoteIntent({ text: '帮我把今天的备忘录添加一条周四提交终版' });
   assert.deepEqual(result, { action: NOTE_ACTIONS.QUERY, payload: '', reason: 'note-query' });
 });
 
