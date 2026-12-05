@@ -1,0 +1,80 @@
+{
+  "name": "dsh-lark-copilot",
+  "version": "0.1.0",
+  "private": false,
+  "description": "把 DSH 变成飞书/Lark 里的私人 Copilot：长连接入口、工作区会话归属、卡片回流、反向提问与审批、语音转写与速记归档。",
+  "license": "MIT",
+  "author": {
+    "name": "Byur",
+    "url": "https://github.com/Byur"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Byur/dsh-lark-copilot.git"
+  },
+  "homepage": "https://github.com/Byur/dsh-lark-copilot#readme",
+  "bugs": {
+    "url": "https://github.com/Byur/dsh-lark-copilot/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "feishu",
+    "lark",
+    "copilot",
+    "bot"
+  ],
+  "type": "module",
+  "icon": "assets/icon.svg",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./assets/icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "client.js",
+    "assets/icon.svg",
+    "locale/*.json",
+    "cordis.patch.yml",
+    "README.md",
+    "package.json",
+    "scripts"
+  ],
+  "scripts": {
+    "check": "node --check client.js && node --check lib/index.js && for f in $(find lib -name '*.js'); do node --check \"$f\" || exit 1; done",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "@larksuiteoapi/node-sdk": "^1.76.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.3"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22.6"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  }
+}

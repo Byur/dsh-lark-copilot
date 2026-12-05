@@ -1,0 +1,65 @@
+# dsh-lark-copilot 的 bundle patch：把插件插进 profile 的 loader 栈。
+#
+# 日常使用无需修改本文件：安装插件后直接在 DSH Desktop「设置 → 飞书 Copilot」界面里
+# 填写 App ID / App Secret、选择默认工作区即可开箱即用。
+#
+# 配置优先级（越靠前越高）：
+#   1. 环境变量 LARK_COPILOT_*（含 $DSH_HOME/.env，高阶用户覆盖）
+#   2. $DSH_HOME/lark-copilot/config.json（设置界面保存，热生效；兼容 local-config.json）
+#   3. 本文件里的 bundle 默认值
+#
+# 凭据优先级（越靠前越高）：
+#   1. 环境变量 LARK_COPILOT_APP_ID / LARK_COPILOT_APP_SECRET（含 $DSH_HOME/.env，便于运维临时覆盖）
+#   2. DSH 凭据服务（设置界面保存的密钥写进 $DSH_HOME/.credentials.yaml）
+#   3. $DSH_HOME/lark-copilot/config.json
+
+- insert:
+    - id: lark-copilot
+      name: 'dsh-lark-copilot'
+      config:
+        # 留空：第一条私聊自动绑定为 owner，也可在设置界面重置或由环境变量指定。
+        ownerOpenId: ''
+        # 留空时自动挑选宿主首个可用工作区（或自动创建 $DSH_HOME/lark-copilot/workspace），保证开箱即用。
+        defaultWorkspace: ''
+        chats: {}
+        schedules: []
+        answerConcurrency: 3
+        cliProfile: headless
+        # 留空时自动使用 $DSH_HOME/lark-copilot/cli-home
+        cliHome: ''
+        cliEnvRefs:
+          - DEEPSEEK_API_KEY
+        router:
+          enabled: false
+          groupEnabled: false
+          ollamaBaseUrl: http://127.0.0.1:11434
+          classifierModel: qwen3:8b
+          timeoutMs: 8000
+          keepAlive: 30m
+          localConfidence: 0.8
+          contextWindowSec: 180
+          polish:
+            enabled: true
+            timeoutMs: 6000
+            maxChars: 300
+            maxItems: 6
+          health:
+            enabled: true
+            ttlMs: 30000
+            cooldownMs: 60000
+            failureThreshold: 2
+            probeTimeoutMs: 400
+          routes:
+            dsh:
+              provider: ''
+              model: ''
+              label: 4.1 Flash
+            local:
+              provider: ollama
+              model: qwen3:8b
+              permissionPreset: read-only
+              titlePrefix: '[飞书·本地]'
+              label: 本地 Qwen3
+            obsidian:
+              inboxDir: ''
+              label: 待整理
