@@ -19,6 +19,7 @@ export const LoggerLevel = { fatal: 0, error: 1, warn: 2, info: 3, debug: 4, tra
 export function createFakeFeishu() {
   const sent = [];
   const patched = [];
+  const patchFailures = [];
   const uploads = [];
   const downloads = [];
   const pinned = [];
@@ -68,6 +69,14 @@ export function createFakeFeishu() {
         const card = content === undefined ? undefined : JSON.parse(content);
         const id = `om_fake_${sent.length + patched.length + 1}`;
         if (kind === 'patch') {
+          if (state.failPatch !== undefined && state.failPatch !== null) {
+            patchFailures.push({
+              messageId: payload?.path?.message_id ?? null,
+              code: state.failPatch.code ?? 99999,
+              msg: state.failPatch.msg ?? 'mock patch failure',
+            });
+            return { code: state.failPatch.code ?? 99999, msg: state.failPatch.msg ?? 'mock patch failure' };
+          }
           patched.push({ messageId: payload?.path?.message_id ?? null, card });
           return { code: 0, data: {} };
         }
@@ -152,6 +161,7 @@ export function createFakeFeishu() {
     sdk: { EventDispatcher, WSClient, Client, Domain, LoggerLevel },
     sent,
     patched,
+    patchFailures,
     uploads,
     downloads,
     pinned,

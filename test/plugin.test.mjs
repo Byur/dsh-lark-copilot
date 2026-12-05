@@ -3330,3 +3330,218 @@ test('客户端 UI 模块（client.js）可装载并向 settings.section / plugi
   assert.ok(slots.some((s) => s.opts.name === 'settings.section.icon' && s.opts.id === 'lark-copilot'));
   assert.ok(slots.some((s) => s.opts.name === 'plugins.bundle.config' && s.opts.key === 'dsh-lark-copilot'));
 });
+
+test('D1：卸载会摘掉 session/event 与两条 waterfall，不残留半失效监听', async () => {
+  const env = await boot();
+  try {
+    assert.ok(env.ctx.listenerCount('session/event') > 0, '加载后应有 session/event 监听');
+    assert.ok(env.ctx.listenerCount('user-questions/request') > 0, '加载后应有反问 waterfall');
+    assert.ok(env.ctx.listenerCount('approval/request') > 0, '加载后应有审批 waterfall');
+    assert.ok(env.ctx.listenerCount('credentials/reference-updated') > 0, '加载后应有凭据变更监听');
+
+    await env.dispose();
+    await settle(100);
+
+    assert.equal(env.ctx.listenerCount('session/event'), 0, '卸载后不能再留 session/event');
+    assert.equal(env.ctx.listenerCount('user-questions/request'), 0, '卸载后不能再留反问 waterfall');
+    assert.equal(env.ctx.listenerCount('approval/request'), 0, '卸载后不能再留审批 waterfall');
+    assert.equal(env.ctx.listenerCount('credentials/reference-updated'), 0, '卸载后不能再留凭据变更监听');
+    assert.ok(
+      env.log.some(([level, , text]) => level === 'info' && text.includes('插件已卸载')),
+      '卸载日志应该出现',
+    );
+  } finally {
+    await rm(env.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test('D1：同状态目录的第二个实例会主动卸载旧实例，避免新旧两条长连接抢事件', async () => {
+  const env = await boot();
+  let secondCtx;
+  try {
+    assert.equal(env.feishu.state.startCalls, 1, '旧实例先建了一条长连接');
+    const secondFeishu = installFakeSdk();
+    const { ctx, log } = createFakeContext({ ...env.host.services });
+    secondCtx = ctx;
+
+    // 模拟热重载：同一个状态目录再 apply 一次（新旧两个实例短暂并存）。
+    await apply(ctx, env.config);
+    await settle(120);
+
+    assert.ok(env.feishu.state.stopCalls > 0, '旧实例的长连接必须被主动关闭');
+    assert.equal(secondFeishu.state.startCalls, 1, '新实例仍应建立自己的长连接');
+    assert.ok(
+      log.some(([level, , text]) => level === 'warn' && text.includes('热重载残留')),
+      '日志要明确说明为什么卸载旧实例',
+    );
+  } finally {
+    if (secondCtx !== undefined) await secondCtx.disposeAll().catch(() => {});
+    await rm(env.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test('D2：已有会话的权限档位与绑定配置不一致时，下一轮投喂前同步并提示 /new', async () => {
+  let currentPreset = 'workspace-write';
+  const calls = [];
+  const permissionPresets = {
+    current(session) {
+      assert.equal(typeof session, 'object', 'current 要收到 live session 对象');
+      return currentPreset;
+    },
+    set(session, presetName) {
+      calls.push({ sessionId: session.id, presetName });
+      currentPreset = presetName;
+    },
+  };
+  const env = await boot({
+    env: { LARK_COPILOT_TURN_MODE: 'host' },
+    config: {
+      chats: {
+        '*': {
+          workspacePath: join(tmpdir(), 'lark-copilot-perm-sync'),
+          permissionPreset: 'read-only',
+        },
+      },
+    },
+    services: { permissionPresets },
+  });
+  try {
+    await env.message({ text: '第一轮', messageId: 'om-perm-sync-1' });
+    const first = await waitFor(() => env.host.prompts[0], '等待第一轮宿主 prompt');
+    assert.deepEqual(calls, [{ sessionId: first.sessionId, presetName: 'read-only' }], '新会话要应用档位');
+    hostEvents(env, first.sessionId, [
+      { type: 'user/message', data: { turn: 1, source: { kind: 'user', rpcId: first.requestId }, message: { id: 'hm-perm-1' } } },
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: '第一轮完成' }] } } },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    ]);
+    await waitFor(
+      () => env.feishu.patched.find((item) => item.card?.header?.title?.content === '已完成'),
+      '等待第一轮收尾',
+    );
+
+    // 模拟会话在桌面端被改成 workspace-write（或旧版本根本没同步过）。
+    currentPreset = 'workspace-write';
+    await env.message({ text: '第二轮', messageId: 'om-perm-sync-2' });
+    const second = await waitFor(() => env.host.prompts[1], '等待第二轮宿主 prompt');
+    assert.equal(second.sessionId, first.sessionId, '第二轮应复用同一条已有会话');
+    assert.deepEqual(calls[1], { sessionId: first.sessionId, presetName: 'read-only' }, '已有会话也要同步回绑定配置');
+    assert.ok(
+      env.log.some(([level, , text]) => level === 'info' && text.includes('权限档位') && text.includes('已对已有会话同步')),
+      '同步动作要留下明确日志',
+    );
+
+    hostEvents(env, second.sessionId, [
+      { type: 'user/message', data: { turn: 2, source: { kind: 'user', rpcId: second.requestId }, message: { id: 'hm-perm-2' } } },
+      { type: 'turn/start', data: { turn: 2 } },
+      { type: 'assistant/message', data: { turn: 2, message: { content: [{ type: 'text', text: '第二轮完成' }] } } },
+      { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+    ]);
+    await settle(150);
+
+    await env.message({ text: '/status', messageId: 'om-perm-status' });
+    const statusCard = await waitFor(
+      () => env.feishu.sent.find((item) => item.card?.header?.title?.content === '状态'),
+      '等待状态卡',
+    );
+    const statusJson = JSON.stringify(statusCard.card);
+    assert.match(statusJson, /权限档位/, '/status 要显示权限档位');
+    assert.match(statusJson, /\/new/, '/status 要提示改完档位用 /new 重建会话');
+    assert.match(statusJson, /插件自检/, '/status 要带自检计数');
+  } finally {
+    env.restoreEnv();
+    await rm(env.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test('D4：审批卡 PATCH 失败时，点击仍立即更新卡片并补发结果卡', async () => {
+  const env = await boot();
+  try {
+    await promptOnce(env, '先建会话');
+    const sessionId = await startHostTurn(env, '跑个危险命令', 'om-d4-approve');
+
+    const decision = env.ctx.emit(
+      'approval/request',
+      { agent: { id: sessionId }, toolName: 'bash', reason: '要删文件', signal: new AbortController().signal },
+      async () => 'desktop',
+    );
+    await settle(150);
+    const approvalCard = await waitFor(
+      () => env.feishu.sent.find((item) => item.card?.header?.title?.content === '需要授权'),
+      '等待审批卡发出',
+    );
+    const requestId = requestIdOf(approvalCard.card);
+    assert.ok(requestId, '审批卡必须带 requestId');
+
+    // 只让这一段时间的 PATCH 失败，模拟 D4 的线上现象。
+    env.feishu.state.failPatch = { code: 230099, msg: 'mock patch denied' };
+    const response = await env.clickCard({ tag: 'approval', action: 'reject', requestId });
+
+    assert.equal(await decision, 'rejected', '拒绝决策仍要交回宿主');
+    assert.equal(response.toast.content, '已拒绝');
+    assert.equal(response.card?.data?.header?.title?.content, '已拒绝', '回调响应里的卡片要让被点的卡立即更新');
+    assert.ok(env.feishu.patchFailures.length >= 1, 'PATCH 确实失败过一次');
+    assert.ok(
+      env.log.some(([level, , text]) => level === 'warn' && text.includes('审批卡片更新失败') && text.includes('code=230099')),
+      '失败日志要带 message_id / code / msg',
+    );
+    assert.ok(
+      env.log.some(([level, , text]) => level === 'warn' && text.includes('[自检]')),
+      '出站失败要进入自检',
+    );
+    const backup = env.feishu.sent.find((item) => item.card?.header?.title?.content === '审批结果：已拒绝');
+    assert.ok(backup, 'PATCH 失败时要补发一张新的结果卡，不能只在 toast 里说一句');
+  } finally {
+    env.feishu.state.failPatch = undefined;
+    env.restoreEnv();
+    await rm(env.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test('D5：/ws 切到当前工作区是 no-op，切到无记忆工作区不抢占休眠会话', async () => {
+  const secondWsPath = await mkdtemp(join(tmpdir(), 'lark-d5-ws-'));
+  const env = await boot();
+  try {
+    await promptOnce(env, '初始化', { messageId: 'om-d5-init' });
+    const before = await waitFor(async () => {
+      const raw = JSON.parse(await readFile(join(env.dir, 'state.json'), 'utf8'));
+      const binding = Object.values(raw.bindings ?? {})[0];
+      return binding?.dshSessionId ? binding : false;
+    }, '等待首轮绑定落盘');
+
+    // 同一工作区放一条无关的休眠会话：旧实现会把它抢过来。
+    env.host.sessions.set('session-dormant-same', {
+      id: 'session-dormant-same',
+      session: { id: 'session-dormant-same', title: '休眠会话', header: { id: 'session-dormant-same', cwd: env.workspacePath } },
+    });
+    await env.message({ text: `/ws ${env.workspacePath}`, messageId: 'om-d5-noop' });
+    await settle(250);
+
+    const afterNoop = JSON.parse(await readFile(join(env.dir, 'state.json'), 'utf8'));
+    const sameBinding = Object.values(afterNoop.bindings ?? {})[0];
+    assert.equal(sameBinding.dshSessionId, before.dshSessionId, '切到当前工作区必须 no-op');
+    assert.equal(sameBinding.updatedAt, before.updatedAt, 'no-op 不应改写绑定的更新时间');
+
+    // 目标工作区没有本会话的历史：只清空绑定，等下一次消息新建，绝不抢别人的休眠会话。
+    await env.host.services.workspaceRegistry.create(secondWsPath);
+    env.host.sessions.set('session-dormant-other', {
+      id: 'session-dormant-other',
+      session: { id: 'session-dormant-other', title: '别人的会话', header: { id: 'session-dormant-other', cwd: secondWsPath } },
+    });
+    await env.message({ text: `/ws ${secondWsPath}`, messageId: 'om-d5-switch' });
+    const switched = await waitFor(async () => {
+      const raw = JSON.parse(await readFile(join(env.dir, 'state.json'), 'utf8'));
+      const binding = Object.values(raw.bindings ?? {})[0];
+      return binding?.workspacePath === secondWsPath ? binding : false;
+    }, '等待工作区切换落盘');
+    assert.equal(switched.dshSessionId, '', '不能抢占无记忆工作区的休眠会话');
+    assert.ok(
+      env.feishu.sent.some((item) => JSON.stringify(item.card).includes('不会抢占其它会话')),
+      '要明确告诉用户下一条消息会新建会话',
+    );
+  } finally {
+    env.restoreEnv();
+    await rm(secondWsPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await rm(env.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});

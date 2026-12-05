@@ -1,7 +1,7 @@
 /** 状态落盘的跨实例合并：热重载残留的旧实例不许把新记录覆盖掉。 */
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -266,5 +266,91 @@ test('回答卡记账：本实例收尾后落盘不会把这张卡写回文件',
     assert.equal(afterDrop.om_user_done, undefined, '收尾后不能被自己的合并逻辑从盘上救回来');
   } finally {
     await rm(stateDir, { recursive: true, force: true });
+  }
+});
+
+test('绑定冲突：磁盘上的绑定被外部改写时会告警，而不是静默后写覆盖', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'feishu-binding-'));
+  const warns = [];
+  const conflictLogger = { info() {}, warn: (message) => warns.push(String(message)) };
+  try {
+    await writeFile(
+      join(dir, 'state.json'),
+      JSON.stringify({
+        version: 1,
+        ownerOpenId: 'ou-old',
+        bindings: {
+          k: {
+            key: 'k',
+            chatId: 'oc_test',
+            workspacePath: '/tmp/lark-ws',
+            dshSessionId: 'session-old',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+        schedules: [],
+        completedSchedules: [],
+        notifications: {},
+      }),
+      'utf8',
+    );
+
+    const a = createStore({ dir, logger: conflictLogger });
+    const b = createStore({ dir, logger: conflictLogger });
+    await a.load();
+    await b.load();
+
+    // A 模拟新实例：把绑定推进到新会话并落盘。
+    a.state.bindings.k.dshSessionId = 'session-new';
+    a.state.bindings.k.updatedAt = '2026-01-02T00:00:00.000Z';
+    a.touch();
+    await a.flush();
+
+    // B 还拿着旧快照，只改自己的 owner；合并时应该看见盘上更新的绑定并告警。
+    b.state.ownerOpenId = 'ou-new';
+    b.touch();
+    await b.flush();
+
+    assert.ok(
+      warns.some((line) => line.includes('[自检]') && line.includes('磁盘绑定') && line.includes('session-old') && line.includes('session-new')),
+      '磁盘绑定比内存新且内容不同时必须告警',
+    );
+    assert.equal(b.bindingConflicts(), 1, '冲突计数要能反映到设置页/状态接口');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('绑定冲突：盘上出现本实例不知道的绑定（另一个实例新开聊）也会告警', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'feishu-binding-'));
+  const warns = [];
+  const conflictLogger = { info() {}, warn: (message) => warns.push(String(message)) };
+  try {
+    const a = createStore({ dir, logger: conflictLogger });
+    const b = createStore({ dir, logger: conflictLogger });
+    await a.load();
+    await b.load();
+
+    a.state.bindings.extra = {
+      key: 'extra',
+      chatId: 'oc_extra',
+      workspacePath: '/tmp/lark-ws-2',
+      dshSessionId: 'session-extra',
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    };
+    a.touch();
+    await a.flush();
+
+    b.state.ownerOpenId = 'ou-b';
+    b.touch();
+    await b.flush();
+
+    assert.ok(
+      warns.some((line) => line.includes('[自检]') && line.includes('不知道的绑定') && line.includes('extra')),
+      '盘上多出来的绑定要提示疑似另一个实例在写状态',
+    );
+    assert.equal(b.state.bindings.extra?.dshSessionId, 'session-extra', '本实例没见过的绑定要收下，不能下一次落盘把它抹掉');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
